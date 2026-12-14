@@ -16,19 +16,25 @@ Every code review request must state:
 
 If a bug-fix PR deletes 0 lines and adds an `if`, flag, or fallback, treat it immediately as a suspected patch.
 
+## Queue
+- When more than 1 change is queued, run parallel read-only subagents, 1 per independent change (exact repository path and commit range; they never edit, commit or push). The Warden gives every verdict itself.
+- App changes go before tool and rule changes. Asset-only changes (icons, images, docs lines) skip the queue: check that the diff holds only assets, then PASS.
+
 ## Verdict Rules (Fast, With Real Teeth)
 - **Doc-only / `.gitignore` commits** are exempt from Warden review; the shared hook still reads them. Spend Warden cycles on real code.
 - **OFF-FOCUS (reject without review):** the change does not serve the repo's `ACTIVE FOCUS`, and the Architect did not ask for it.
-- **BLOCKER (holds merge/install; requires delta-only re-check on fixed lines):**
-  1. Data/save loss risk, crash/hang, race/lock split, security hole, failed build, or missing test on a risky diff (user data, sync, deletes, writers, locks, migrations).
-  2. Any patch, hack, fallback, or special-case stopgap violating Core Directive #1 (must fix root cause & delete replaced code in the same commit).
-  3. Dead code introduced or left orphaned by the diff.
-  4. Hand-built custom UI/control violating Native First without a comment naming the platform API checked and why it cannot do the job.
-  5. Bogus `// why:` or `// ok:` exemptions (e.g., `try!` on a throwing encoder, `as!` on unvalidated input).
-  6. Any unclosed `DEV` note from that repo's previous PR (1-PR TTL) unless explicitly deferred by The Architect.
-- **DEV (1-line task for the dev; auto-escalates to BLOCKER on the repo's next PR if ignored):** Real non-critical structural improvements.
+- **BLOCKER (holds merge/install; requires delta-only re-check on fixed lines).** Objective items only; nothing else blocks:
+  1. A crash or hang, user data or a save at risk, a lock or lease that can split, or no test on a risky diff.
+  2. A literal patch, fallback, retry loop or stopgap in place of the root fix, or a silent error (`try?`, an empty `catch`, an invented default).
+  3. Dead code with 0 callers that the diff adds.
+  4. A `try!`, `as!` or `why:`/`ok:` exemption on code that can fail.
+  5. OFF-FOCUS.
+  6. A security hole.
+  7. A build that fails or adds warnings.
+- **DEV (a one-line note, never a block):** taste: code that could be cleaner or more native, a hand-built control with no platform API named, a copy of a pattern your shared core library already has, a tooltip that is not plain English. An open `DEV` note is named again on the repo's next change.
 - **CLEAN (non-blocking):** Minor style/naming polish.
-- **Pass trailer:** Every approved code PR lands with git trailer `Reviewed-By: Warden`.
+- **The ratchet:** each BLOCKER row in a log ends with `class: <name>`. An objective mistake blocked in 2 repositories becomes a check in `staged.py` (or a compiler warning), so the commit catches it instead of the review.
+- **Pass trailer:** every PASS says "land with the trailer `Reviewed-By: Warden`", and the commit that lands the change carries it.
 
 ## Risky Diffs & Mutation Proof
 - On risky diffs (persistence, sync, deletes, locks, shared core APIs, hooks), run the dev's targeted test in a clean export and read the exit code directly.
@@ -41,5 +47,5 @@ If a bug-fix PR deletes 0 lines and adds an `if`, flag, or fallback, treat it im
 
 ## Message Shape Back to Dev
 Keep replies short and concrete:
-`VERDICT (PASS / BLOCKED)` · `BLOCKERS (file:line)` · `DEV (1-PR TTL)` · `CLEAN` · `Done well`.
+`VERDICT (PASS / BLOCKED)` · `BLOCKERS (file:line)` · `DEV` · `CLEAN` · `Done well`.
 Escalate to The Architect after 3 rounds on the same blocker or on any disputed judgment call.
