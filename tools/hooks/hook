@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+HOOK_NAME="$(basename "$0")"
+HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+STAGED_PY="$HOOK_DIR/../checks/staged.py"
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+case "$HOOK_NAME" in
+  pre-commit)
+    python3 -I "$STAGED_PY" "$REPO_ROOT"
+    ;;
+  commit-msg)
+    MSG_FILE="${1:-}"
+    if [ -z "$MSG_FILE" ] || [ ! -f "$MSG_FILE" ]; then
+      exit 0
+    fi
+    FIRST_LINE="$(grep -v '^#' "$MSG_FILE" | head -n 1 | tr -d '[:space:]')"
+    if [ -z "$FIRST_LINE" ]; then
+      echo "commit-msg: commit message cannot be empty" >&2
+      exit 1
+    fi
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+
+# The repository's own hook of the same name runs after the shared checks.
+OWN="$REPO_ROOT/.githooks/$HOOK_NAME"
+if [ -x "$OWN" ]; then
+  exec "$OWN" "$@"
+fi

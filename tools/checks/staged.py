@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Shipyard mechanical pre-commit habit checker.
+
+Inspects ONLY staged index content (never the working tree). Line rules check
+added lines only so legacy code never blocks unrelated commits; file rules check
+the staged file as a whole.
+
+Exemptions:
+- Add `// ok: <reason>` or `# ok: <reason>` on the line for line rules that allow it.
+- Swift force ops (`try!`, `as!`, `x!`, `fatalError`) require `// why: <invariant>`
+  on the same line or the line immediately above.
+- Optional repo-root allowlists (one path/prefix per line, `#` comments):
+  `.path-ok`, `.big-ok`, `.renames` (`old -> new`).
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Callable
+
+OK = re.compile(r"(//|#)\s*ok:\s*\S")
+WHY = re.compile(r"//\s*why:\s*\S")
+BIG_BYTES = 1024 * 1024
+HANDOFF_BYTES = 15 * 1024
+HANDOFF_LINES = 150
+
+SWIFT_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+SWIFT_COMMENT = re.compile(r"//.*$")
+HOME_PATH = re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+/")
+
+
+def suffix(path: str) -> str:
+    return PurePosixPath(path).suffix.lower()
+
+
+def is_swift(path: str) -> bool:
+    return suffix(path) == ".swift"
+
+
+def is_python(path: str) -> bool:
+    return suffix(path) == ".py"
+
+
+def is_ts_js(path: str) -> bool:
+    return suffix(path) in {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
+
+
+def is_archived(path: str) -> bool:
+    return path.startswith("docs/archive/") or "/docs/archive/" in path
+
+
+def swift_code(line: str) -> str:
+    return SWIFT_COMMENT.sub("", SWIFT_STRING.sub('""', line))
+
+
+@dataclass(frozen=True)
+class LineRule:
+    pattern: re.Pattern[str]
+    applies: Callable[[str], bool]
+    why: str
+    exception: re.Pattern[str] | None = OK
+    above: bool = False
+    code_only: bool = False
+    exempt_list: str | None = None
+
+
+LINE_RULES: list[LineRule] = [
+    LineRule(
+        re.compile(r"\btry\?"),
+        is_swift,
+        "try? hides errors: handle or throw explicitly",
+        code_only=True,
+    ),
+    LineRule(
+        re.compile(r"\btry!|\bas!|\bfatalError\(|\bpreconditionFailure\(|[\w)\]]!(?!=)"),
+        is_swift,
+        "force operation needs `// why: <invariant>` on its line or the line above",
+        exception=WHY,
+        above=True,
+        code_only=True,
+    ),
+    LineRule(
+        re.compile(r"^\s*default\s*:"),
+        is_swift,
+        "default: in switch hides new enum cases (`// ok: system enum` if external)",
+        code_only=True,
+    ),
+    LineRule(
+        re.compile(r"^\s*except\s*:"),
+        is_python,
+        "bare except: hides errors; catch a specific exception",
+    ),
+    LineRule(
+        re.compile(r"@ts-ignore|@ts-nocheck"),
+        is_ts_js,
+        "@ts-ignore/@ts-nocheck silences type errors; fix the type or add `// ok: <why>`",
+    ),
+    LineRule(
+        HOME_PATH,
+        lambda p: not is_archived(p),
+        "hardcoded user home path; use relative paths, config, or Path.home() (`.path-ok` to exempt)",
+        exempt_list=".path-ok",
+    ),
+]
+
+
+def run_git(repo: Path, *args: str, binary: bool = False) -> bytes | str:
+    res = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        check=True,  # a failed git call refuses the commit: an empty answer would pass it unread
+    )
+    return res.stdout if binary else res.stdout.decode("utf-8", errors="replace")
+
+
+def load_list(repo: Path, filename: str) -> list[str]:
+    if not run_git(repo, "ls-files", "--", filename):
+        return []
+    entries = []
+    for raw in str(run_git(repo, "show", f":{filename}")).splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line:
+            entries.append(line)
+    return entries
+
+
+def is_exempt(path: str, entries: list[str]) -> bool:
+    for entry in entries:
+        e = entry.rstrip("/")
+        if path == e or path.startswith(e + "/"):
+            return True
+    return False
+
+
+def staged_files(repo: Path) -> list[str]:
+    # -z gives names unquoted; a submodule entry holds no text to read.
+    out = run_git(repo, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR", "--ignore-submodules=all")
+    assert isinstance(out, str)
+    return [name for name in out.split("\0") if name]
+
+
+def added_lines_for_file(repo: Path, path: str) -> list[tuple[int, str]]:
+    # The person's diff settings must not change the lines the rules read.
+    diff = run_git(repo, "diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--", path)
+    assert isinstance(diff, str)
+    added: list[tuple[int, str]] = []
+    lineno = 0
+    for line in diff.splitlines():
+        if line.startswith("@@"):
+            m = re.search(r"\+(\d+)", line)
+            lineno = int(m.group(1)) if m else 0
+        elif line.startswith("+") and not line.startswith("+++"):
+            added.append((lineno, line[1:]))
+            lineno += 1
+    return added
+
+
+def check_repo(repo: Path) -> list[str]:
+    hits: list[str] = []
+    files = staged_files(repo)
+    if not files:
+        return hits
+
+    exempt_cache: dict[str, list[str]] = {}
+    big_ok = load_list(repo, ".big-ok")
+    renames = [
+        tuple(part.strip() for part in line.split("->", 1)) for line in load_list(repo, ".renames") if "->" in line
+    ]
+
+    for path in files:
+        blob = run_git(repo, "show", f":{path}", binary=True)
+        assert isinstance(blob, bytes)
+
+        if len(blob) > BIG_BYTES and not is_exempt(path, big_ok):
+            mb = len(blob) / (1024 * 1024)
+            hits.append(f"pre-commit: {path}:1: file is {mb:.1f} MB (>1 MB limit; add to .big-ok if intentional)")
+            continue
+
+        if b"\x00" in blob[:4096]:
+            continue
+
+        text = blob.decode("utf-8", errors="replace")
+        all_lines = text.splitlines()
+
+        if PurePosixPath(path).name == "HANDOFF.md" and not is_archived(path):
+            if len(blob) > HANDOFF_BYTES or len(all_lines) > HANDOFF_LINES:
+                hits.append(
+                    f"pre-commit: {path}:1: HANDOFF.md is {len(all_lines)}L / {len(blob) / 1024:.1f} KB "
+                    f"(limit {HANDOFF_LINES}L / 15 KB; archive older history to docs/archive/)"
+                )
+
+        added = added_lines_for_file(repo, path)
+        for lineno, raw_line in added:
+            prev_line = all_lines[lineno - 2] if lineno >= 2 and lineno - 2 < len(all_lines) else ""
+            for old_name, new_name in renames:
+                if old_name and re.search(rf"\b{re.escape(old_name)}\b", raw_line):
+                    hits.append(f"pre-commit: {path}:{lineno}: retired name `{old_name}` (use `{new_name}`)")
+
+            for rule in LINE_RULES:
+                if not rule.applies(path):
+                    continue
+                if rule.exempt_list:
+                    entries = exempt_cache.setdefault(rule.exempt_list, load_list(repo, rule.exempt_list))
+                    if is_exempt(path, entries):
+                        continue
+                target = swift_code(raw_line) if rule.code_only else raw_line
+                if not rule.pattern.search(target):
+                    continue
+                if rule.exception:
+                    if rule.exception.search(raw_line):
+                        continue
+                    if rule.above and rule.exception.search(prev_line):
+                        continue
+                hits.append(f"pre-commit: {path}:{lineno}: {rule.why}")
+
+    return hits
+
+
+def main(argv: list[str]) -> int:
+    repo = Path(argv[1]).resolve() if len(argv) > 1 else Path.cwd()
+    hits = check_repo(repo)
+    for hit in hits:
+        print(hit, file=sys.stderr)
+    return 1 if hits else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
