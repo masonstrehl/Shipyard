@@ -52,3 +52,7 @@ an architect session that reads `rules/ARCHITECT.md` across many repositories.
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## Licence
+
+MIT. See `LICENSE`.
