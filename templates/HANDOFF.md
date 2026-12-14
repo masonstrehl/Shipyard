@@ -1,5 +1,7 @@
 # <Project Name> — Handoff
 
+**ACTIVE FOCUS:** <the one thing this repo works on until it passes>
+
 > Keep this file under **15 KB / 150 lines**. Move older history to `docs/archive/`.
 
 ## Goal

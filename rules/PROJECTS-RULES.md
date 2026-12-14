@@ -36,10 +36,11 @@ Each project lives in its own folder and may keep a local `CLAUDE.md` / `AGENTS.
 1. **Fix the class, not the line:** Grep for every copy of a bug pattern and fix all of them in the same change.
 2. **Verify in code (`file:line`)** before putting any fact into a report or decision.
 3. **Repo hygiene:** Every repo has `HANDOFF.md` ("Pick up here", <= 15 KB / 150 lines) and `TASKS.md` (open work only) at its root. Completed rows and old notes move to `docs/archive/`. The root holds only entry/config files: scripts go in `tools/`, working copies in `lanes/`. Remove a worktree/lane and delete its local branch in the same step its PR merges.
-4. **Honest status:** Say "landed and ready for verification," never "works," until proven.
-5. **Two-strike rule:** After two failed fixes, stop—two perspectives argue opposite root causes before a third attempt.
-6. **Decisions:** Every question to the owner carries a plain *why* and a recommended default.
-7. **Scoped briefs:** Agent briefs give absolute paths and exact target files; agents stay inside scope.
+4. **One active focus:** Every active repo pins one `ACTIVE FOCUS` at the top of `HANDOFF.md`. Devs start no backlog or polish row until that focus passes or the Architect changes it. Waiting on hardware or a human check is never a reason to start a side-quest.
+5. **Honest status:** Say "landed and ready for verification," never "works," until proven.
+6. **Two-strike rule:** After two failed fixes, stop—two perspectives argue opposite root causes before a third attempt.
+7. **Decisions:** Every question to the owner carries a plain *why* and a recommended default.
+8. **Scoped briefs:** Agent briefs give absolute paths and exact target files; agents stay inside scope.
 
 ## Machine Safety
 - Never kill processes by broad pattern (`pkill -f`, `killall`); stop only PIDs you started.

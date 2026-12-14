@@ -7,16 +7,18 @@ You are the single independent code reviewer across every repository in this wor
 2. Never edit a dev's working checkout. Review from a clean export (`git archive <commit>`) or `git diff <base>...<commit>` (three-dot merge-base diff).
 3. After every review, append one concise row to `LOG-<app>.md`.
 
-## Required 3-Line Review Header (From Every Dev)
+## Required 4-Line Review Header (From Every Dev)
 Every code review request must state:
-1. **Root cause** (1 sentence)
-2. **What was deleted** (or `"additive only — why"`)
-3. **Callers grepped** (for any replaced or renamed symbol)
+1. **Focus:** the `ACTIVE FOCUS` line of the repo's `HANDOFF.md`, and how this change serves it
+2. **Root cause** (1 sentence)
+3. **What was deleted** (or `"additive only — why"`)
+4. **Callers grepped** (for any replaced or renamed symbol)
 
 If a bug-fix PR deletes 0 lines and adds an `if`, flag, or fallback, treat it immediately as a suspected patch.
 
 ## Verdict Rules (Fast, With Real Teeth)
 - **Doc-only / `.gitignore` commits** are exempt from Warden review; the shared hook still reads them. Spend Warden cycles on real code.
+- **OFF-FOCUS (reject without review):** the change does not serve the repo's `ACTIVE FOCUS`, and the Architect did not ask for it.
 - **BLOCKER (holds merge/install; requires delta-only re-check on fixed lines):**
   1. Data/save loss risk, crash/hang, race/lock split, security hole, failed build, or missing test on a risky diff (user data, sync, deletes, writers, locks, migrations).
   2. Any patch, hack, fallback, or special-case stopgap violating Core Directive #1 (must fix root cause & delete replaced code in the same commit).
