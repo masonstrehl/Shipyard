@@ -28,7 +28,7 @@ Each project lives in its own folder and may keep a local `CLAUDE.md` / `AGENTS.
 
 ## Tools Do the Checking
 - Shared git hooks (`core.hooksPath`) run formatting, linting, and mechanical habit checks on staged changes; owned code builds with **zero warnings**.
-- A `// why:` or `// ok:` exemption comment must state an invariant that cannot fail—never a convenience shortcut (never `try!` on a throwing encoder or `as!` on unvalidated input).
+- A `why:` or `ok:` exemption comment (`//` or `#`) must state an invariant that cannot fail—never a convenience shortcut (never `try!` on a throwing encoder or `as!` on unvalidated input).
 - One logical change per commit; the message states what changed, why, and what it deleted.
 - **The Warden** reviews code changes before merge; merged code commits carry `Reviewed-By: Warden`.
 

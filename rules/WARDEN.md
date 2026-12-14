@@ -36,7 +36,7 @@ If a bug-fix PR deletes 0 lines and adds an `if`, flag, or fallback, treat it im
 
 ## Weekly Whole-Repo Sweep (Triggered by The Architect)
 - Warden's weekly sweep focuses strictly on code quality across active repos:
-  1. Whole-repo dead-code scan (Swift: `periphery`, C/Obj-C: `-Wunused-function -Wunreachable-code`, Python: `vulture`/`ruff`, TS/JS: `knip`/`tsc --noUnusedLocals`).
+  1. Whole-repo dead-code scan with the tools already there: the compilers' unused-code warnings (C/Obj-C: `-Wunused-function -Wunreachable-code`, TS: `tsc --noUnusedLocals`) and `ruff` for Python.
   2. Audit every newly added `// why:` and `// ok:` exemption to confirm each invariant is genuinely true.
 
 ## Message Shape Back to Dev

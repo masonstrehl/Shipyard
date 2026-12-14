@@ -154,6 +154,7 @@ def publishable_files() -> list[Path]:
     return [ROOT / name for name in listing.stdout.decode().split("\0") if name]
 
 
+@unittest.skipUnless((ROOT / ".git").exists(), "not a git clone: git lists the files to scan")
 class PrivacyTests(unittest.TestCase):
     def scan(self, patterns: dict[str, re.Pattern[str]]) -> list[str]:
         files = publishable_files()
