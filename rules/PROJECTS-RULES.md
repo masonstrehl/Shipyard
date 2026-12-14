@@ -30,6 +30,7 @@ Each project lives in its own folder and may keep a local `CLAUDE.md` / `AGENTS.
 - Shared git hooks (`core.hooksPath`) run formatting, linting, and mechanical habit checks on staged changes; owned code builds with **zero warnings**.
 - A `why:` or `ok:` exemption comment (`//` or `#`) must state an invariant that cannot fail—never a convenience shortcut (never `try!` on a throwing encoder or `as!` on unvalidated input).
 - One logical change per commit; the message states what changed, why, and what it deleted.
+- A rule break that draws 2 reviewer blocks across repositories becomes a check in `staged.py` (or a compiler warning), so the commit catches it instead of the review.
 - **The Warden** reviews code changes before merge; merged code commits carry `Reviewed-By: Warden`.
 
 ## Working Rules
@@ -41,6 +42,7 @@ Each project lives in its own folder and may keep a local `CLAUDE.md` / `AGENTS.
 6. **Two-strike rule:** After two failed fixes, stop—two perspectives argue opposite root causes before a third attempt.
 7. **Decisions:** Every question to the owner carries a plain *why* and a recommended default.
 8. **Scoped briefs:** Agent briefs give absolute paths and exact target files; agents stay inside scope.
+9. **Shift left:** Before coding a non-trivial change, answer 3 lines: (1) how it advances the `ACTIVE FOCUS`, (2) the root cause and what old code it deletes, (3) whether the platform SDK or your shared core library already does it. Before asking the Warden, review your own `git diff main...HEAD` against `CLEANUP-RULES.md`.
 
 ## Machine Safety
 - Never kill processes by broad pattern (`pkill -f`, `killall`); stop only PIDs you started.
