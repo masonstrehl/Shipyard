@@ -25,6 +25,7 @@ Each project lives in its own folder and may keep a local `CLAUDE.md` / `AGENTS.
 11. **Assert invariants:** Loud in debug, free in release.
 12. **Earned dependencies:** No new third-party dependency without naming why the platform cannot do the job.
 13. **Rewrite cleaner:** Never copy legacy code just because it's easy; only port it if it is meaningfully better, and rewrite it cleanly.
+14. **Plain tooltips:** Every tooltip, hover text and info text is written in ASD-STE100 Simplified Technical English: approved words, active voice, one idea per sentence, at most 20 words.
 
 ## Tools Do the Checking
 - Shared git hooks (`core.hooksPath`) run formatting, linting, and mechanical habit checks on staged changes; owned code builds with **zero warnings**.
