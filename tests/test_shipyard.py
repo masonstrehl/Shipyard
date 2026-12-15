@@ -82,6 +82,38 @@ class HookTests(Sandbox):
                 self.git("rm", "-q", "--cached", name)
                 (self.repo / name).unlink()
 
+    def test_a_tooltip_sentence_over_20_words_is_refused(self) -> None:
+        long = " ".join(["a"] * 21)
+        full = " ".join(["a"] * 20)
+        half = " ".join(["a"] * 11)
+        block = f'view.help(\n    """\n    {half} \\\n    {half}\n    """)\n'
+        cases = {
+            "Call.swift": f'view.help("{long}")\n',
+            "Hint.swift": f'view.accessibilityHint(Text("{long}"))\n',
+            "Property.swift": f'button.toolTip = "{long}"\n',
+            "Label.swift": f'let row = Row(about: "{long}")\n',
+            "Constant.swift": f'let saveTip =\n    on\n    ? "Short." : "{long}"\n',
+            "Computed.swift": f'var about: String {{\n    "{long}"\n}}\n',
+            "Joined.swift": f'let row = Row(\n    help: "{half} "\n        + "{half}.")\n',
+            "Block.swift": block,
+        }
+        for name, text in cases.items():
+            with self.subTest(name=name):
+                result = self.commit(name, text)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("a tooltip sentence of", result.stderr)
+                self.git("rm", "-q", "--cached", name)
+                (self.repo / name).unlink()
+        passing = {
+            "Full.swift": f'view.help("{full}. {full}.")\n',
+            "Other.swift": f'let tip = word\nlog("{long}")\n',
+            "Allowed.swift": f'view.help("{long}")  // ok: a fixture\n',
+        }
+        for name, text in passing.items():
+            with self.subTest(name=name):
+                result = self.commit(name, text)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_a_reason_on_the_line_above_lets_a_force_through(self) -> None:
         result = self.commit("A.swift", '// why: a literal that parses\nlet u = URL(string: "a:b")!\n')
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -32,6 +32,17 @@ SWIFT_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"')
 SWIFT_COMMENT = re.compile(r"//.*$")
 HOME_PATH = re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+/")
 
+# The tokens of a whole Swift file, as the tooltip rule reads it: a comment, a string with its interpolations, a word,
+# a line end, or one other character.
+INTERPOLATION = r"\\\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)"
+SWIFT_TOKEN = re.compile(
+    r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:' + INTERPOLATION + r'|\\.|[^"\\\n])*"|\w+|\n|\S', re.DOTALL
+)
+TOOLTIP_CALLS = {"help", "accessibilityHint"}
+# A label, constant or property whose name says it holds help text: `help:`, `about:`, `saveTip =`.
+TOOLTIP_NAME = re.compile(r"(help|info|hint|note|footer|about|tip|toolTip)|\w+(Help|Info|Hint|Note|Footer|About|Tip)")
+TOOLTIP_WORDS = 20
+
 
 def suffix(path: str) -> str:
     return PurePosixPath(path).suffix.lower()
@@ -159,6 +170,76 @@ def added_lines_for_file(repo: Path, path: str) -> list[tuple[int, str]]:
     return added
 
 
+def tooltip_starts(tokens: list[tuple[str, int]]) -> list[int]:
+    """Where each tooltip text starts: after `.help(` or `.accessibilityHint(`, and after a help-text name and its
+    `:` or `=` (`.name:` is a case of an enum, not a label)."""
+    words = [token for token, _ in tokens]
+    starts = []
+    for i in range(1, len(words) - 1):
+        word, before, after = words[i], words[i - 1], words[i + 1]
+        called = word in TOOLTIP_CALLS and before == "." and after == "("
+        named = TOOLTIP_NAME.fullmatch(word) and (after == "=" or (after == ":" and before != "."))
+        if called or named:
+            starts.append(i + 2)
+    return starts
+
+
+def tooltip_strings(tokens: list[tuple[str, int]], start: int) -> list[list[tuple[str, int]]]:
+    """The string literals of the expression at `start`, each with its line; literals joined by `+` are one text."""
+    depth, previous, texts = 0, "", []
+    for i in range(start, len(tokens)):
+        token, line = tokens[i]
+        if token in ("(", "[", "{"):
+            depth += 1
+        elif token in (")", "]", "}"):
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0 and token in (",", ";"):
+            break
+        elif token == "\n":
+            following = next((t for t, _ in tokens[i:] if t != "\n"), "")
+            if depth == 0 and previous not in ("", "+", "?", ":", "=") and following not in ("+", "?", ":", "{"):
+                break
+            continue
+        if token.startswith('"'):
+            if previous == "+" and texts:
+                texts[-1].append((token, line))
+            else:
+                texts.append([(token, line)])
+        previous = token
+    return texts
+
+
+def longest_sentence(literals: list[tuple[str, int]]) -> int:
+    """The words of the longest sentence of one text. An interpolation is one word."""
+    text = "".join(token.strip('"') for token, _ in literals)
+    text = re.sub(INTERPOLATION, "value", re.sub(r"\\\n\s*", "", text)).replace("\\n", "\n")
+    sentences = re.split(r"(?<=[.!?])\s+|\n\s*\n|\\?n\n", text)
+    return max(sum(1 for word in s.split() if any(c.isalnum() for c in word)) for s in sentences)
+
+
+def long_tooltips(text: str, added: set[int]) -> list[tuple[int, int]]:
+    """Each tooltip with an added line and a sentence over the limit: its line and that sentence's word count. A
+    `// ok: <why>` on its first line passes it."""
+    lines = text.split("\n")
+    tokens, line = [], 1
+    for match in SWIFT_TOKEN.finditer(text):
+        token = match.group()
+        if not token.startswith(("//", "/*")):
+            tokens.append((token, line))
+        line += token.count("\n")
+    found = {}
+    for start in tooltip_starts(tokens):
+        for literals in tooltip_strings(tokens, start):
+            first = literals[0][1]
+            touched = {n for token, at in literals for n in range(at, at + token.count("\n") + 1)}
+            words = longest_sentence(literals)
+            if words > TOOLTIP_WORDS and touched & added and not OK.search(lines[first - 1]):
+                found[first] = words
+    return sorted(found.items())
+
+
 def check_repo(repo: Path) -> list[str]:
     hits: list[str] = []
     files = staged_files(repo)
@@ -194,6 +275,12 @@ def check_repo(repo: Path) -> list[str]:
                 )
 
         added = added_lines_for_file(repo, path)
+        if is_swift(path) and not path.endswith("Tests.swift"):
+            for lineno, words in long_tooltips(text, {number for number, _ in added}):
+                hits.append(
+                    f"pre-commit: {path}:{lineno}: a tooltip sentence of {words} words; "
+                    f"write at most {TOOLTIP_WORDS} in each"
+                )
         for lineno, raw_line in added:
             prev_line = all_lines[lineno - 2] if lineno >= 2 and lineno - 2 < len(all_lines) else ""
             for old_name, new_name in renames:
