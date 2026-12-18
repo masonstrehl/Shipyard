@@ -114,6 +114,27 @@ class HookTests(Sandbox):
                 result = self.commit(name, text)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_a_value_and_an_await_in_one_return_of_a_task_with_a_catch_is_refused(self) -> None:
+        task = "group.addTask {\n    do {\n        %s\n    } catch {\n        return (index, nil)\n    }\n}\n"
+        bound = "let value = try await work(item)\n        return (index, value)"
+        cases = {
+            "Tuple.swift": (task % "return (index, try await work(item))", 3),
+            "Lines.swift": (task % "return (\n            index,\n            try await work(item)\n        )", 3),
+            "Call.swift": (task % "return Printed(index, try await work(item))", 3),
+            "Bound.swift": (task % bound, None),
+            "Alone.swift": (task % "return try await work(item)", None),
+            "Nested.swift": (task % "return (try await work(index, item))", None),
+            "NoCatch.swift": ("group.addTask {\n    return (index, try await work(item))\n}\n", None),
+            "NoTask.swift": ("func run() async throws -> (Int, Int) {\n    return (1, try await work())\n}\n", None),
+        }
+        for name, (text, _) in cases.items():
+            (self.repo / name).write_text(text, encoding="utf-8")
+        self.git("add", "-A")
+        result = self.run_command("git", "commit", "-q", "-m", "change", cwd=self.repo)
+        self.assertNotEqual(result.returncode, 0)
+        refused = re.findall(r"(\w+\.swift):(\d+): a return that holds a value", result.stderr)
+        self.assertEqual(sorted(refused), sorted((name, str(line)) for name, (_, line) in cases.items() if line))
+
     def test_no_list_lets_a_new_save_or_a_new_file_over_10_mb_through(self) -> None:
         self.assertEqual(self.commit(".big-ok", "huge.txt\nslot1.sav\n").returncode, 0)
         cases = {

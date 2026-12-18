@@ -46,6 +46,11 @@ TOOLTIP_CALLS = {"help", "accessibilityHint"}
 TOOLTIP_NAME = re.compile(r"(help|info|hint|note|footer|about|tip|toolTip)|\w+(Help|Info|Hint|Note|Footer|About|Tip)")
 TOOLTIP_WORDS = 20
 
+# What opens a task body in Swift, and a `return` of a tuple or a call.
+TASK_BODY = re.compile(r"\b(addTask|addTaskUnlessCancelled|Task|detached)\b")
+RETURN_WITH_ARGUMENTS = re.compile(r"\breturn\s+(?:[A-Za-z_][\w.]*)?\(")
+DEPTH = {"(": 1, "{": 1, "[": 1, ")": -1, "}": -1, "]": -1}
+
 
 def suffix(path: str) -> str:
     return PurePosixPath(path).suffix.lower()
@@ -259,6 +264,71 @@ def long_tooltips(text: str, added: set[int]) -> list[tuple[int, int]]:
     return sorted(found.items())
 
 
+def closing(code: str, opening: int) -> int | None:
+    """The index of the bracket that closes the one at `opening`, or None."""
+    depth = 0
+    for i in range(opening, len(code)):
+        depth += DEPTH.get(code[i], 0)
+        if depth == 0:
+            return i
+    return None
+
+
+def holds_value_and_await(inside: str) -> bool:
+    """Whether the text between two brackets has an `await` and a comma that is not inside a deeper bracket."""
+    depth, comma = 0, False
+    for char in inside:
+        depth += DEPTH.get(char, 0)
+        comma = comma or (char == "," and depth == 0)
+    return comma and re.search(r"\bawait\b", inside) is not None
+
+
+def enclosing_braces(code: str, position: int) -> list[int]:
+    """The index of each `{` whose body holds `position`, the innermost first."""
+    braces, depth = [], 0
+    for i in range(position - 1, -1, -1):
+        if code[i] == "}":
+            depth += 1
+        elif code[i] == "{" and depth:
+            depth -= 1
+        elif code[i] == "{":
+            braces.append(i)
+    return braces
+
+
+def is_task_body(code: str, brace: int) -> bool:
+    start = max(code.rfind(char, 0, brace) for char in "{};") + 1
+    return TASK_BODY.search(code, start, brace) is not None
+
+
+def is_do_with_catch(code: str, brace: int) -> bool:
+    end = closing(code, brace)
+    return (
+        re.search(r"\bdo\s*$", code[:brace]) is not None
+        and end is not None
+        and re.match(r"\s*catch\b", code[end + 1 :]) is not None
+    )
+
+
+def awaits_in_a_returned_tuple(text: str, added: set[int]) -> list[int]:
+    """The added lines of a `return` that holds a value and an `await`, in a task body that has a `do` with a `catch`.
+    Apple Swift 6.4.2 was seen to read a captured value as 0 there in a Release build."""
+    lines = text.split("\n")
+    code = "\n".join(map(swift_code, lines))
+    found = []
+    for match in RETURN_WITH_ARGUMENTS.finditer(code):
+        number = code.count("\n", 0, match.start()) + 1
+        end = closing(code, match.end() - 1)
+        if number not in added or end is None or OK.search(lines[number - 1]):
+            continue
+        if not holds_value_and_await(code[match.end() : end]):
+            continue
+        braces = enclosing_braces(code, match.start())
+        if any(is_task_body(code, b) for b in braces) and any(is_do_with_catch(code, b) for b in braces):
+            found.append(number)
+    return found
+
+
 def check_repo(repo: Path) -> list[str]:
     hits: list[str] = []
     if any(PurePosixPath(path).name == ".gitignore" for path in staged_files(repo, "ACDMR")):
@@ -306,6 +376,12 @@ def check_repo(repo: Path) -> list[str]:
                 )
 
         added = added_lines_for_file(repo, path)
+        if is_swift(path):
+            for lineno in awaits_in_a_returned_tuple(text, {number for number, _ in added}):
+                hits.append(
+                    f"pre-commit: {path}:{lineno}: a return that holds a value and an `await`, in a task body with a "
+                    "do/catch, can read the value as 0 in a Release build; write `let value = try await ...` first"
+                )
         if is_swift(path) and not path.endswith("Tests.swift"):
             for lineno, words in long_tooltips(text, {number for number, _ in added}):
                 hits.append(

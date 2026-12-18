@@ -22,6 +22,8 @@ coding agent, because the rules are files and the enforcement is in Git.
 It reads only what is staged, and line rules read only added lines, so old code never blocks a new commit.
 
 - Swift `try?`, `default:`, and a force (`try!`, `as!`, `x!`, `fatalError`) without a `// why:` comment.
+- A Swift `return` that holds a value and an `await`, in a task body with a `do`/`catch`: a Release build was seen to
+  read the value as 0.
 - A Python bare `except:`; `@ts-ignore` and `@ts-nocheck`.
 - A home-folder path written into code (list the file in `.path-ok` to allow it).
 - A retired name listed in `.renames` (`old -> new`).
