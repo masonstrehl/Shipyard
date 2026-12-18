@@ -67,6 +67,8 @@ add to that: `cleanup.protect` takes paths below your projects folder, each star
 wildcard (only `*` and `**` work), and `cleanup.keep_builds` takes repository names whose build folders always stay. A
 setting that it does not know, or a path that can match nothing, stops the run.
 
+A build folder with a finished `.app` in it stays on purpose, so most Xcode build folders do not move.
+
 ## Test
 
 ```bash
