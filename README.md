@@ -25,6 +25,8 @@ It reads only what is staged, and line rules read only added lines, so old code 
 - A home-folder path written into code (list the file in `.path-ok` to allow it).
 - A retired name listed in `.renames` (`old -> new`).
 - A file over 1 MB (list it in `.big-ok` to allow it).
+- A new file over 10 MB, or a new save file (`.sav`, `.srm`). No list allows these.
+- A `.gitignore` that ignores a tracked file.
 - A `HANDOFF.md` over 150 lines or 15 KB.
 - An empty commit message.
 

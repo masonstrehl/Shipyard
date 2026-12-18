@@ -10,7 +10,7 @@ Exemptions:
 - Swift force ops (`try!`, `as!`, `x!`, `fatalError`) require `// why: <invariant>`
   on the same line or the line immediately above.
 - Optional repo-root allowlists (one path/prefix per line, `#` comments):
-  `.path-ok`, `.big-ok`, `.renames` (`old -> new`).
+  `.path-ok`, `.big-ok`, `.renames` (`old -> new`). No list lets a new save file or a new file over 10 MB pass.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Callable
@@ -25,6 +26,8 @@ from typing import Callable
 OK = re.compile(r"(//|#)\s*ok:\s*\S")
 WHY = re.compile(r"//\s*why:\s*\S")
 BIG_BYTES = 1024 * 1024
+HUGE_BYTES = 10 * 1024 * 1024
+SAVES = {".sav", ".srm"}  # game save files: a person's own data
 HANDOFF_BYTES = 15 * 1024
 HANDOFF_LINES = 150
 
@@ -119,9 +122,10 @@ LINE_RULES: list[LineRule] = [
 ]
 
 
-def run_git(repo: Path, *args: str, binary: bool = False) -> bytes | str:
+def run_git(repo: Path, *args: str, binary: bool = False, stdin: bytes | None = None) -> bytes | str:
     res = subprocess.run(
         ["git", "-C", str(repo), *args],
+        input=stdin,
         capture_output=True,
         check=True,  # a failed git call refuses the commit: an empty answer would pass it unread
     )
@@ -147,9 +151,24 @@ def is_exempt(path: str, entries: list[str]) -> bool:
     return False
 
 
-def staged_files(repo: Path) -> list[str]:
-    # -z gives names unquoted; a submodule entry holds no text to read.
-    out = run_git(repo, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR", "--ignore-submodules=all")
+def staged_files(repo: Path, kinds: str) -> list[str]:
+    """The staged files of the given git diff kinds (A new, C copied, M changed, R moved, D deleted)."""
+    # -z gives names unquoted; -M finds moves whatever the person's settings; a submodule entry holds no text to read.
+    out = run_git(
+        repo, "diff", "--cached", "--name-only", "-z", "-M", f"--diff-filter={kinds}", "--ignore-submodules=all"
+    )
+    assert isinstance(out, str)
+    return [name for name in out.split("\0") if name]
+
+
+def tracked_but_ignored(repo: Path) -> list[str]:
+    """The tracked files that the staged `.gitignore` files ignore. git reads ignore patterns from a working tree, so
+    the staged copies are written into an empty one."""
+    rules = run_git(repo, "ls-files", "-z", "--", ":(glob)**/.gitignore", binary=True)
+    assert isinstance(rules, bytes)
+    with tempfile.TemporaryDirectory() as tree:
+        run_git(repo, "checkout-index", f"--prefix={tree}/", "-z", "--stdin", stdin=rules)
+        out = run_git(repo, f"--work-tree={tree}", "ls-files", "-z", "-ci", "--exclude-per-directory=.gitignore")
     assert isinstance(out, str)
     return [name for name in out.split("\0") if name]
 
@@ -242,9 +261,13 @@ def long_tooltips(text: str, added: set[int]) -> list[tuple[int, int]]:
 
 def check_repo(repo: Path) -> list[str]:
     hits: list[str] = []
-    files = staged_files(repo)
-    if not files:
-        return hits
+    if any(PurePosixPath(path).name == ".gitignore" for path in staged_files(repo, "ACDMR")):
+        hits += [
+            f"pre-commit: {path}:1: tracked, but .gitignore ignores it; narrow the pattern"
+            for path in tracked_but_ignored(repo)
+        ]
+    files = staged_files(repo, "ACMR")
+    new = set(staged_files(repo, "A"))
 
     exempt_cache: dict[str, list[str]] = {}
     big_ok = load_list(repo, ".big-ok")
@@ -255,6 +278,14 @@ def check_repo(repo: Path) -> list[str]:
     for path in files:
         blob = run_git(repo, "show", f":{path}", binary=True)
         assert isinstance(blob, bytes)
+
+        if path in new and suffix(path) in SAVES:
+            hits.append(f"pre-commit: {path}:1: a save file; keep saves out of git")
+            continue
+
+        if path in new and len(blob) > HUGE_BYTES:
+            hits.append(f"pre-commit: {path}:1: a new file over 10 MB; keep it out of git")
+            continue
 
         if len(blob) > BIG_BYTES and not is_exempt(path, big_ok):
             mb = len(blob) / (1024 * 1024)

@@ -114,6 +114,27 @@ class HookTests(Sandbox):
                 result = self.commit(name, text)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_no_list_lets_a_new_save_or_a_new_file_over_10_mb_through(self) -> None:
+        self.assertEqual(self.commit(".big-ok", "huge.txt\nslot1.sav\n").returncode, 0)
+        cases = {
+            "huge.txt": ("x" * (10 * 1024 * 1024 + 1), "a new file over 10 MB"),
+            "slot1.sav": ("gold 1\n", "a save file"),
+        }
+        for name, (text, words) in cases.items():
+            with self.subTest(name=name):
+                result = self.commit(name, text)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(words, result.stderr)
+                self.git("rm", "-q", "--cached", name)
+
+    def test_a_gitignore_that_ignores_a_tracked_file_is_refused(self) -> None:
+        self.assertEqual(self.commit("notes.txt", "a\n").returncode, 0)
+        result = self.commit(".gitignore", "*.txt\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("notes.txt:1: tracked, but .gitignore ignores it", result.stderr)
+        result = self.commit(".gitignore", "*.log\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_a_reason_on_the_line_above_lets_a_force_through(self) -> None:
         result = self.commit("A.swift", '// why: a literal that parses\nlet u = URL(string: "a:b")!\n')
         self.assertEqual(result.returncode, 0, result.stderr)
