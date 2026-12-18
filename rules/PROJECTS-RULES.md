@@ -43,7 +43,7 @@ Each project lives in its own folder and may keep a local `CLAUDE.md` / `AGENTS.
 6. **Two-strike rule:** After two failed fixes, stop—two perspectives argue opposite root causes before a third attempt.
 7. **Decisions:** Every question to the owner carries a plain *why* and a recommended default.
 8. **Scoped briefs:** Agent briefs give absolute paths and exact target files; agents stay inside scope.
-9. **Shift left:** Before coding a non-trivial change, answer 3 lines: (1) how it advances the `ACTIVE FOCUS`, (2) the root cause and what old code it deletes, (3) whether the platform SDK or your shared core library already does it. Before asking the Warden, review your own `git diff main...HEAD` against `CLEANUP-RULES.md`.
+9. **Shift left:** Before coding a non-trivial change, answer 4 lines: (1) how it advances the `ACTIVE FOCUS`; (2) the root cause and what old code it deletes; (3) whether the platform SDK or your shared core library already does it; (4) what can fail: a cancel, a second run or a normal end in the middle; nothing there yet (empty, first start, zero); an item named by its place in a list or by an old copy; a main job that waits for an optional step; a delete or replace through a link, another disk or an edited list; work with no limit; an answer that failed or never came, read as "none" or "fine". Before asking the Warden, review your own `git diff main...HEAD` against `CLEANUP-RULES.md`.
 
 ## Machine Safety
 - Never kill processes by broad pattern (`pkill -f`, `killall`); stop only PIDs you started.
