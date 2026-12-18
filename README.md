@@ -14,6 +14,7 @@ coding agent, because the rules are files and the enforcement is in Git.
 | `rules/packs/apple.md` | Extra review rules for Swift and SwiftUI. |
 | `tools/hooks/`, `tools/checks/staged.py` | The shared commit hook and its checks. |
 | `tools/pulse.py` | One table of every project: branch, changes, unpushed commits, handoff size, free disk. |
+| `tools/quartermaster.py` | Moves old build leftovers into a trash folder, and names what to tidy by hand. |
 | `templates/` | Starter `HANDOFF.md`, `TASKS.md`, `GOALS.md` and `FIX-LIBRARY.md`. |
 
 ## What the hook refuses
@@ -48,6 +49,23 @@ nothing of yours: where a rule file or a hook setup is already there, it says so
 
 You can take it in steps: the hook alone on one repository; then a reviewer session that reads `rules/WARDEN.md`; then
 an architect session that reads `rules/ARCHITECT.md` across many repositories.
+
+## Clean up
+
+```bash
+python3 -I tools/quartermaster.py --config studio.json            # shows the plan, changes nothing
+python3 -I tools/quartermaster.py --config studio.json --apply    # moves the plan into the trash, deletes nothing
+python3 -I tools/quartermaster.py --config studio.json --purge    # deletes trash days older than 7 days
+```
+
+It moves `.DS_Store` files, `__pycache__` folders, and git-ignored `build` and `dist` folders that were quiet for 14
+days. They go to `.shipyard-trash/<day>/` in your projects folder. To undo, move the item back.
+
+It keeps a folder that holds a tracked file, a `.git`, a recent change, a mount, or a protected file: keys and secrets
+(`.env*`, `*.pem`, `id_*`), databases, game saves, and finished apps (`*.ipa`, `*.app`). Two settings in `studio.json`
+add to that: `cleanup.protect` takes paths below your projects folder, each starting with a listed repository or a
+wildcard (only `*` and `**` work), and `cleanup.keep_builds` takes repository names whose build folders always stay. A
+setting that it does not know, or a path that can match nothing, stops the run.
 
 ## Test
 

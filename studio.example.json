@@ -2,6 +2,10 @@
   "projects_dir": "/path/to/your/projects",
   "agent_rule_files": ["CLAUDE.md", "AGENTS.md"],
   "disk_floor_gb": 50,
+  "cleanup": {
+    "protect": ["MyApp/fixtures/**"],
+    "keep_builds": ["SharedCore"]
+  },
   "repos": [
     "MyApp",
     "SharedCore"
